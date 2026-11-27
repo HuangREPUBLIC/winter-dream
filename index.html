@@ -623,7 +623,7 @@ glass.position.y = CY; glass.renderOrder = 2; globe.add(glass);
 new RGBELoader().load('assets/tex/moonless_golf_1k.hdr', (hdr) => {
   hdr.mapping = THREE.EquirectangularReflectionMapping; const pm = new THREE.PMREMGenerator(renderer);
   glass.material.envMap = pm.fromEquirectangular(hdr).texture; glass.material.envMapIntensity = 2.6; glass.material.needsUpdate = true; hdr.dispose(); pm.dispose();
-});
+}, undefined, () => {}); // optional: without the HDRI the glass keeps the room reflections
 // fresnel rim glow
 const rimShell = new THREE.Mesh(new THREE.SphereGeometry(R * 1.003, 96, 64), new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
