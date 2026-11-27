@@ -820,7 +820,7 @@ const heroFlake = (() => {
 let IW, IH, bgCanvas, flakes = [], stars = [], bokeh = [], burst = [], dust = [], mx = 0, my = 0, pmx = 0, pmy = 0;
 addEventListener('pointermove', (e) => { mx = e.clientX / innerWidth - .5; my = e.clientY / innerHeight - .5; });
 function layoutIntro() {
-  IW = ic.width = innerWidth; IH = ic.height = innerHeight;
+  IW = ic.width = Math.max(1, innerWidth); IH = ic.height = Math.max(1, innerHeight); // a 0-size canvas makes drawImage throw and kills the render loop
   bgCanvas = document.createElement('canvas'); bgCanvas.width = IW; bgCanvas.height = IH; const g = bgCanvas.getContext('2d');
   const r = g.createRadialGradient(IW * .5, IH * .56, 0, IW * .5, IH * .56, Math.hypot(IW, IH) * .62);
   r.addColorStop(0, '#1a4bb0'); r.addColorStop(.5, '#0b2a76'); r.addColorStop(1, '#030f3a'); g.fillStyle = r; g.fillRect(0, 0, IW, IH);
