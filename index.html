@@ -617,7 +617,7 @@ plaque.position.y = .42; globe.add(plaque);
   globe.add(sp); }
 
 const glass = new THREE.Mesh(new THREE.SphereGeometry(R, 96, 64), new THREE.MeshPhysicalMaterial({
-  color: 0xffffff, transmission: 1, thickness: .25, roughness: 0, ior: 1.5, clearcoat: 1, clearcoatRoughness: 0,
+  color: 0xffffff, transmission: 0, opacity: .08, roughness: 0, clearcoat: 1, clearcoatRoughness: 0, // plain clear glass: transmission re-renders the inside at low sharpness
   specularIntensity: 1, envMapIntensity: 1.8, transparent: true, depthWrite: false
 }));
 glass.position.y = CY; glass.renderOrder = 2; globe.add(glass);
@@ -682,7 +682,7 @@ for (let i = 0; i < 9; i++) {
 }
 
 // ---- snow inside the globe ----
-const IN = 1400, inPos = new Float32Array(IN * 3), inVel = new Float32Array(IN * 3), rIn = R * .93;
+const IN = 900, inPos = new Float32Array(IN * 3), inVel = new Float32Array(IN * 3), rIn = R * .93;
 function randInside(i) { let x, y, z; do { x = rand(-1, 1); y = rand(-1, 1); z = rand(-1, 1); } while (x * x + y * y + z * z > 1); inPos.set([x * rIn, y * rIn, z * rIn], i * 3); }
 for (let i = 0; i < IN; i++) randInside(i);
 const inGeo = new THREE.BufferGeometry(); inGeo.setAttribute('position', new THREE.BufferAttribute(inPos, 3));
@@ -786,6 +786,14 @@ Promise.all([1, 2, 3].map(i => gltfLoader.loadAsync(`assets/models/Pine_${i}.glt
     for (const p of M.parts) { const im = new THREE.InstancedMesh(p.geo, dusted(p.mat, .6, 0x8494bd), xs.length); xs.forEach((x, i) => im.setMatrixAt(i, x)); scene.add(im); }
   });
 }).catch((e) => console.warn('pine models unavailable, keeping procedural trees', e)); // shortcut: offline/blocked → procedural fallback
+// KayKit "Holiday Bits" props (CC0) on the snow around the globe: [file, x, z, height, turn]
+for (const [f, x, z, h, ry] of [['snowman_B', 2.55, -.35, 1.15, -.55], ['snowball_pile', 2.05, .8, .22, .3], ['lantern_decorated', -1.85, 1.7, .5, .4], ['candycane_large', -2.35, -.6, .75, .6]])
+  gltfLoader.loadAsync(`assets/models/holiday/${f}.gltf`).then((g) => {
+    const M = bakeModel(g), o = new THREE.Group();
+    for (const p of M.parts) { const m = new THREE.Mesh(p.geo, p.mat); m.castShadow = m.receiveShadow = true; o.add(m); }
+    o.scale.setScalar(h); o.position.set(x, groundY(x, z) - .02, z); o.rotation.y = ry; scene.add(o);
+    if (f === 'lantern_decorated') { const l = new THREE.PointLight(0xffb060, 1.6, 2.6); l.position.set(x, groundY(x, z) + h * .55, z); scene.add(l); }
+  }).catch(() => {}); // decorative only
 
 // ================= falling snow outside =================
 const OUT = 9000, outPos = new Float32Array(OUT * 3);
@@ -811,7 +819,7 @@ addEventListener('resize', () => {
 // reveal: a frost-rimmed opening grows from the centre onto the blurred scene, which sharpens as the camera glides in
 const ic = document.getElementById('intro'), ix = ic.getContext('2d');
 const START = new V3(0, 4.4, 14.5);
-const endPos = () => new V3(0, 2.9, 8.3 * Math.max(1, 1.25 / camera.aspect)); // pull back on portrait screens
+const endPos = () => new V3(0, 2.9, 7.6 * Math.max(1, 1.05 / camera.aspect)); // pull back on portrait screens
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clamp01 = (x) => Math.min(1, Math.max(0, x)), hash = (i) => { const x = Math.sin(i * 12.9898) * 43758.5453; return x - Math.floor(x); };
 function crystalSprite(S) {
@@ -959,9 +967,10 @@ function drawIntro(dt) {
     const mg = tg.createLinearGradient(ex - fw, 0, ex, 0); mg.addColorStop(0, '#000'); mg.addColorStop(1, 'rgba(0,0,0,0)'); tg.fillStyle = mg; tg.fillRect(0, 0, IW, IH);
     ix.globalAlpha = 1 - ek; ix.drawImage(titleC, 0, 0);
     ix.globalAlpha = (1 - ek) * clamp01((introT - 1) / 1); ix.font = `600 ${Math.round(m * .018)}px "Cormorant Garamond", Georgia, serif`;
-    ix.letterSpacing = `${Math.round(m * .009)}px`; ix.fillStyle = '#d9c9a3'; ix.fillText('A WINTER DREAM', cx, tY + m * .08); ix.letterSpacing = '0px';
-    { const sw = ix.measureText('A WINTER DREAM').width / 2 + m * .03, rl = m * .07 * clamp01((introT - 1.2) / 1.2); // gilt rules either side
+    ix.letterSpacing = `${Math.round(m * .009)}px`; ix.fillStyle = '#d9c9a3'; const sub = greet?.to ? 'FOR ' + greet.to.toUpperCase() : 'A WINTER DREAM'; ix.fillText(sub, cx, tY + m * .08); ix.letterSpacing = '0px';
+    { const sw = ix.measureText(sub).width / 2 + m * .03, rl = m * .07 * clamp01((introT - 1.2) / 1.2); // gilt rules either side
       ix.fillStyle = 'rgba(233,203,143,.55)'; ix.fillRect(cx - sw - rl, tY + m * .08, rl, 1); ix.fillRect(cx + sw, tY + m * .08, rl, 1); }
+    if (greet?.from) { ix.globalAlpha = (1 - ek) * clamp01((introT - 1.8) / 1.2); ix.font = `italic 500 ${Math.round(m * .028)}px "Cormorant Garamond", Georgia, serif`; ix.fillStyle = '#e9dcc0'; ix.fillText('with love, from ' + greet.from, cx, tY + m * .135); }
     // the snowflake: slow turn, gentle breath; when tapped it whitens, swells and blurs away
     ix.save(); ix.translate(cx, cy); ix.rotate(introT * .06);
     const sc = (R * 2 / heroFlake.width) * (1 + ek * .2 + (phase === 'idle' ? Math.sin(introT * 1.8) * .015 : 0)); ix.scale(sc, sc);
@@ -1072,7 +1081,22 @@ function cleanSettings(saved) {
   console.assert(c.plaque === DEF.plaque && c.glow === DEF.glow && c.orn === DEF.orn && c.vol === DEF.vol && c.snow === DEF.snow && c.mood === 'dusk', 'cleanSettings let a bad value through'); }
 let saved = {}; try { saved = JSON.parse(localStorage.getItem('winter-dream') || '{}'); } catch {}
 const S = cleanSettings(saved);
-const save = () => { try { localStorage.setItem('winter-dream', JSON.stringify(S)); } catch {} };
+// greeting link: #g=<base64url JSON> carries the sender's globe and names. It lives in the hash, so it never reaches a server,
+// and a viewer's tweaks to someone else's globe are not saved over their own settings.
+const b64u = {
+  enc: (o) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+  dec: (t) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))))
+};
+const cleanName = (v) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 24) : '';
+console.assert(b64u.dec(b64u.enc({ to: '小明 ✦ Zoë' })).to === '小明 ✦ Zoë', 'greeting link round trip failed');
+let greet = null;
+try {
+  const m = location.hash.match(/^#g=([\w-]+)$/);
+  if (m) { const g = b64u.dec(m[1]); greet = { to: cleanName(g?.to), from: cleanName(g?.from) }; Object.assign(S, cleanSettings({ ...S, ...(g && typeof g.s === 'object' ? g.s : {}) })); }
+} catch { greet = null; } // a broken link just shows the viewer's own globe
+addEventListener('hashchange', () => location.reload());
+const G = { to: '', from: '' }; // names typed into the share form
+const save = () => { if (!greet) try { localStorage.setItem('winter-dream', JSON.stringify(S)); } catch {} };
 
 function drawPlaque() {
   const g = plaqueCanvas.getContext('2d'), W = 1024, H = 176, [c1, c2, c3, c4, ink] = BASES[S.base].plaque;
@@ -1114,7 +1138,7 @@ const APPLY = {
     baseWood.color.setHex(real ? 0x7a4a30 : 0xffffff);
     band.material.map = band.material.bumpMap = texCache['c' + v] ||= makeCarve(b.carve);
     baseWood.needsUpdate = band.material.needsUpdate = true; ringMat.color.setHex(b.metal); drawPlaque(); },
-  glass(v) { const m = glass.material; m.color.setHex(GLASS[v]); m.attenuationColor.setHex(GLASS[v]); m.attenuationDistance = v === 'clear' ? Infinity : 3.5; },
+  glass(v) { const m = glass.material; m.color.setHex(GLASS[v]); m.opacity = v === 'clear' ? .08 : .2; }, // tinted glass reads as a faint wash of colour
   motion(v) { controls.autoRotate = v === 'sway' && !reduceMotion; },
   plaque() { drawPlaque(); },
   font() { drawPlaque(); },
@@ -1149,7 +1173,11 @@ const PANELS = [
   { id: 'engrave', name: 'Engrave', rows: [
     { k: 'Plaque', key: 'plaque', type: 'text', max: 22, ph: 'Write a few words' },
     { k: 'Lettering', key: 'font', type: 'chips', opts: [['script', 'Script'], ['serif', 'Italic serif'], ['caps', 'Small caps']] },
-    { k: 'Keepsake', act: 'shot', type: 'action', label: 'Save this moment' } ] },
+    { k: 'Keepsake', act: 'shot', type: 'action', label: 'Save this moment' },
+    { k: 'Video', act: 'clip', type: 'action', label: 'Record a 6s clip' },
+    { k: 'To', name: 'to', type: 'name', ph: 'Their name' },
+    { k: 'From', name: 'from', type: 'name', ph: 'Your name' },
+    { k: 'Send', act: 'link', type: 'action', label: 'Share greeting link' } ] },
   { id: 'music', name: 'Music', rows: [
     { k: 'Carol', key: 'song', type: 'chips', opts: [['silent', 'Silent Night'], ['jingle', 'Jingle Bells'], ['wish', 'We Wish You a Merry Christmas'], ['deck', 'Deck the Halls']] },
     { k: 'Volume', key: 'vol', type: 'range', min: 0, max: 1, step: .05 },
@@ -1164,6 +1192,7 @@ function control(r) {
   if (r.type === 'swatch') return `<div class="opts">${r.opts.map(([v, l, c]) => `<button class="sw" data-key="${r.key}" data-val="${v}" aria-pressed="${S[r.key] === v}"><i style="background:${swatchBg(c)}"></i><span>${l}</span></button>`).join('')}</div>`;
   if (r.type === 'chips') return `<div class="opts">${r.opts.map(([v, l]) => `<button class="chip" data-key="${r.key}" data-val="${v}" aria-pressed="${S[r.key] === v}">${l}</button>`).join('')}</div>`;
   if (r.type === 'range') return `<div class="opts"><input type="range" data-key="${r.key}" min="${r.min}" max="${r.max}" step="${r.step}" value="${S[r.key]}" aria-label="${r.k}"><output>${Math.round(S[r.key] * 100)}%</output></div>`;
+  if (r.type === 'name') return `<div class="opts"><input class="text-in" type="text" data-name="${r.name}" maxlength="24" placeholder="${r.ph}" aria-label="${r.k}" autocomplete="off"></div>`;
   if (r.type === 'text') return `<div class="opts"><input class="text-in" type="text" data-key="${r.key}" maxlength="${r.max}" placeholder="${r.ph}" aria-label="${r.k} text" autocomplete="off"></div>`;
   return `<div class="opts"><button class="chip act" data-act="${r.act}">${ICON.spark}${r.label}</button></div>`;
 }
@@ -1172,7 +1201,8 @@ function renderDock() {
   const p = PANELS.find(x => x.id === activeTab);
   pane.setAttribute('aria-labelledby', 'tab-' + p.id);
   pane.innerHTML = p.rows.map(r => `<div class="row"><span class="k">${r.k}</span>${control(r)}</div>`).join('');
-  const ti = pane.querySelector('.text-in'); if (ti) ti.value = S.plaque;
+  const ti = pane.querySelector('[data-key=plaque]'); if (ti) ti.value = S.plaque;
+  pane.querySelectorAll('[data-name]').forEach(el => { el.value = G[el.dataset.name]; });
 }
 function openDock(open) {
   document.body.classList.toggle('dock-open', open); bCustom.setAttribute('aria-expanded', open);
@@ -1189,6 +1219,7 @@ pane.addEventListener('click', (e) => {
 pane.addEventListener('input', (e) => {
   const el = e.target;
   if (el.type === 'range') { setOpt(el.dataset.key, +el.value); el.nextElementSibling.textContent = Math.round(el.value * 100) + '%'; }
+  else if (el.dataset.name) G[el.dataset.name] = el.value;
   else if (el.classList.contains('text-in')) setOpt('plaque', el.value);
 });
 bCustom.innerHTML = ICON.wand + '<span>Customize</span>';
@@ -1219,27 +1250,46 @@ function toast(m) { toastEl.textContent = m; toastEl.classList.add('show'); clea
 
 let shakeT = 0;
 function shake() { for (let i = 0; i < IN; i++) { inVel[i * 3] = rand(-1.6, 1.6); inVel[i * 3 + 1] = rand(.5, 4); inVel[i * 3 + 2] = rand(-1.6, 1.6); } shakeT = .8; }
-const dlP = window.claude?.use ? window.claude.use('downloads').catch(() => null) : Promise.resolve(null); // null when opened as a plain file
+function saveBlob(b, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
 function snapshot() {
   composer.render(); // read the frame in the same task it was drawn, before the browser clears it
-  renderer.domElement.toBlob(async (b) => {
-    if (!b) return toast('Could not save the image');
-    const dl = await dlP;
-    if (dl) { // inside the claude.ai viewer, plain downloads are blocked: go through the downloads capability
-      try { await dl.save({ filename: 'winter-dream.png', data: b }); toast('Saved as winter-dream.png'); }
-      catch (e) { toast(e?.code === 'declined' ? 'Save cancelled' : e?.code === 'rate_limited' ? 'One moment, then try again' : 'Could not save the image'); }
-      return;
-    }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'winter-dream.png';
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    toast('Saved as winter-dream.png');
-  }, 'image/png');
+  renderer.domElement.toBlob((b) => { if (!b) return toast('Could not save the image'); saveBlob(b, 'winter-dream.png'); toast('Saved as winter-dream.png'); }, 'image/png');
 }
+let rec = null;
+function recordClip() { // six seconds of the live canvas, with a shake so the snow swirls
+  if (rec) return;
+  const type = window.MediaRecorder && renderer.domElement.captureStream && ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+  if (!type) return toast('Video recording is not supported in this browser');
+  const chunks = [], r = rec = new MediaRecorder(renderer.domElement.captureStream(30), { mimeType: type, videoBitsPerSecond: 8e6 });
+  r.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  r.onstop = () => { rec = null; const ext = type.startsWith('video/mp4') ? 'mp4' : 'webm'; saveBlob(new Blob(chunks, { type }), 'winter-dream.' + ext); toast('Saved as winter-dream.' + ext); };
+  r.start(); shake(); toast('Recording 6 seconds…'); setTimeout(() => r.stop(), 6000);
+}
+// tilt-to-shake: a sharp jolt of the phone swirls the snow (iOS asks once, on the first tap)
+let lastJolt = 0;
+addEventListener('devicemotion', (e) => {
+  const a = e.acceleration; if (!a || phase !== 'done') return;
+  const now = performance.now();
+  if (Math.hypot(a.x || 0, a.y || 0, a.z || 0) > 14 && now - lastJolt > 1200) { lastJolt = now; shake(); }
+});
+ic.addEventListener('click', () => { const ask = window.DeviceMotionEvent?.requestPermission; if (typeof ask === 'function') ask.call(DeviceMotionEvent).catch(() => {}); }, { once: true })
 const ACTIONS = {
   wish() { met.wait = 0; met.life = -1; toast('Your wish is on its way ✦'); },
   shake() { shake(); },
   shot() { snapshot(); },
-  music() { bMusic.click(); }
+  clip() { recordClip(); },
+  music() { bMusic.click(); },
+  async link() {
+    const { vol, ...look } = S, to = cleanName(G.to), from = cleanName(G.from);
+    const url = location.href.split('#')[0] + '#g=' + b64u.enc({ to, from, s: look });
+    try {
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) { await navigator.share({ title: 'Winter Dream', text: to ? `A snow globe for ${to}` : 'A snow globe for you', url }); return; }
+      await navigator.clipboard.writeText(url); toast(to ? `Link for ${to} copied ✦` : 'Greeting link copied ✦');
+    } catch (e) { if (e?.name !== 'AbortError') toast('Could not copy the link'); }
+  }
 };
 
 // music box: "Silent Night" (public domain) on a soft comb-and-tine voice, a gentle waltz accompaniment and a generated hall reverb.
