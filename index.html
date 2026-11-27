@@ -380,9 +380,6 @@ const goldMat = new THREE.MeshStandardMaterial({ color: 0xe0b050, roughness: .25
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), qr = new THREE.Quaternion(), UP = new V3(0, 1, 0);
 
 // ================= pine tree builder =================
-const branchGeo = new THREE.ConeGeometry(.5, 1, 7, 1); branchGeo.translate(0, .5, 0);
-const lumpGeo = new THREE.SphereGeometry(.5, 10, 6);
-const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const twinklers = []; // {mesh, phase[], base[]} — fairy lights that pulse
 function addLights(g, positions, colorAt, size) {
   const lm = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial(), positions.length);
@@ -429,39 +426,94 @@ const orangeTex = canvasTex(128, 128, (g) => {
   g.fillStyle = '#ffe2b0'; g.beginPath(); g.arc(64, 64, 6, 0, 7); g.fill();
 });
 
-function makePine(h, r, tiers, base, { decorate = false, snow = .5 } = {}) {
-  const g = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(r * .07, r * .1, h * .3, 8), barkMat); trunk.position.y = h * .12; trunk.userData.proc = true; g.add(trunk);
-  const core = new THREE.Mesh(new THREE.ConeGeometry(r * .45, h * .86, 12), new THREE.MeshStandardMaterial({ color: 0x123d26, roughness: 1 }));
-  core.position.y = h * .55; core.userData.proc = true; g.add(core);
-  const list = [];
-  for (let i = 0; i < tiers; i++) {
-    const t = i / (tiers - 1), y = h * (.16 + .8 * t), rr = r * Math.pow(1 - t * .93, 1.05) + .02;
-    const n = Math.max(5, Math.round(base * (1 - t * .65)));
-    for (let j = 0; j < n; j++) list.push({ y: y + rand(-.02, .02) * h, rr, a: j / n * Math.PI * 2 + i * .7 + rand(-.2, .2), droop: rand(.22, .45) });
+// Unit needle sprig along +Z (0..1): a thin stem with fans of 3-sided needles, so branches read as real foliage.
+const sprigGeo = (() => {
+  const parts = [], stem = new THREE.CylinderGeometry(.03, .05, 1, 3, 1, true); stem.rotateX(Math.PI / 2); stem.translate(0, 0, .5); parts.push(stem);
+  const nd = new THREE.ConeGeometry(.07, 1, 3, 1, true); nd.translate(0, .5, 0);
+  const dir = new V3(), qq = new THREE.Quaternion();
+  for (let i = 0; i < 11; i++) {
+    const t = .04 + i * .09, reach = .5 * (1 - t * .55);
+    for (let k = 0; k < 5; k++) {
+      const a = k / 5 * Math.PI * 2 + i * 1.3; // needles all round the stem, swept forward
+      dir.set(Math.cos(a), Math.sin(a) * .55, .55).normalize();
+      const n = nd.clone(); n.scale(1, reach / .9, 1); n.applyQuaternion(qq.setFromUnitVectors(UP, dir)); n.translate(0, 0, t); parts.push(n);
+    }
   }
-  const br = new THREE.InstancedMesh(branchGeo, needleMat, list.length), sn = new THREE.InstancedMesh(lumpGeo, snowMat, list.length);
-  br.castShadow = true; sn.castShadow = true;
-  const d = new V3(), p = new V3(), sc = new V3(), c = new THREE.Color(), tips = [];
-  list.forEach((b, k) => {
-    d.set(Math.cos(b.a), -b.droop, Math.sin(b.a)).normalize();
-    q.setFromUnitVectors(UP, d).multiply(qr.setFromAxisAngle(UP, Math.PI / 2 - b.a)); // roll so the flat side faces up
-    const len = b.rr * rand(.9, 1.15), w = Math.max(.04, len * .5);
-    m4.compose(p.set(0, b.y, 0), q, sc.set(w, len, w * .4)); br.setMatrixAt(k, m4);
-    br.setColorAt(k, c.setHSL(rand(.32, .38), rand(.5, .68), rand(.16, .26)));
-    if (Math.random() < snow) {
-      p.set(0, b.y, 0).addScaledVector(d, len * rand(.4, .6)); p.y += w * .13;
-      m4.compose(p, q, sc.set(w * .5, len * .38, w * .15)); sn.setMatrixAt(k, m4);
-    } else sn.setMatrixAt(k, ZERO);
-    tips.push({ pos: new V3(0, b.y, 0).addScaledVector(d, len * .9).add(new V3(0, -.025 * h, 0)), a: b.a });
-  });
-  br.userData.proc = sn.userData.proc = true; g.add(br, sn); g.userData.hr = [h, r];
+  const tip = nd.clone(); tip.scale(1, .22, 1); tip.rotateX(Math.PI / 2); tip.translate(0, 0, .98); parts.push(tip);
+  const g = mergeGeometries(parts.map(p => p.toNonIndexed())); g.computeVertexNormals(); return g;
+})();
+// Unit snow pillow along +Z (0..1): soft crown, thin ragged edges, hanging lip at the far end.
+const pillowGeo = (() => {
+  const g = new THREE.SphereGeometry(.5, 14, 8), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const edge = 1 + .14 * Math.sin(z * 23 + x * 9) + .08 * Math.sin(z * 51);
+    y = y > 0 ? y * .7 * (1 - Math.abs(x) * .5) : y * .22 - Math.max(0, z) * .25 * Math.abs(x);
+    p.setXYZ(i, x * edge, y, z + .5);
+  }
+  g.computeVertexNormals(); return g;
+})();
+const boughGeo = new THREE.CylinderGeometry(.55, 1, 1, 4); boughGeo.translate(0, .5, 0);
+const liteSprigGeo = new THREE.ConeGeometry(.5, 1, 5); liteSprigGeo.rotateX(Math.PI / 2); liteSprigGeo.scale(1.25, .4, 1); liteSprigGeo.translate(0, 0, .5); // distant backdrop trees
+const coreMat = new THREE.MeshStandardMaterial({ color: 0x0f2c1b, roughness: 1 });
+
+function makePine(h, r, tiers, base, { decorate = false, snow = .5, lite = false } = {}) {
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(r * .03, r * .08, h * .9, 8), barkMat); trunk.position.y = h * .45; g.add(trunk);
+  // dark core recessed between whorls, so the lit sprigs have shadowed depth behind them
+  const coreGeo = new THREE.ConeGeometry(r * .62, h * .86, 24, 40, true), cp = coreGeo.attributes.position;
+  for (let i = 0; i < cp.count; i++) {
+    const t = cp.getY(i) / (h * .86) + .5, a = Math.atan2(cp.getZ(i), cp.getX(i));
+    const k = (.68 + .22 * Math.cos(t * tiers * Math.PI * 2 + .5 * Math.sin(a * 3))) * (.9 + .1 * Math.sin(a * 7 + t * 20));
+    cp.setX(i, cp.getX(i) * k); cp.setZ(i, cp.getZ(i) * k);
+  }
+  coreGeo.computeVertexNormals();
+  const core = new THREE.Mesh(coreGeo, coreMat); core.position.y = h * .55; g.add(core);
+  const wood = [], sprigs = [], pillows = [], tips = [], S = lite ? 3 : decorate ? 6 : 4;
+  const side = new V3(), dir = new V3(), look = new THREE.Matrix4();
+  const seg = (a, b, w) => { dir.subVectors(b, a); wood.push([a.clone(), new THREE.Quaternion().setFromUnitVectors(UP, dir.clone().normalize()), new V3(w, dir.length(), w)]); };
+  const along = (a, b, sx, sy, list, c) => { look.lookAt(b, a, UP); list.push([a.clone(), new THREE.Quaternion().setFromRotationMatrix(look), new V3(sx, sy, a.distanceTo(b)), c]); };
+  const green = () => new THREE.Color().setHSL(rand(.28, .37), rand(.35, .55), rand(.2, .32));
+  for (let i = 0; i < tiers; i++) {
+    const t = i / (tiers - 1), y0 = h * (.16 + .8 * t), reach = r * Math.pow(1 - t * .92, .9) + .02;
+    const n = Math.max(4, Math.round(base * (1 - t * .5)));
+    for (let j = 0; j < n; j++) {
+      const a = i * 2.39996 + j / n * Math.PI * 2 + rand(-.2, .2), d = new V3(Math.cos(a), 0, Math.sin(a));
+      side.set(-d.z, 0, d.x);
+      const y = y0 + h * rand(-.03, .03), l = reach * rand(.82, 1.05), droop = h * (.02 + (1 - t) * rand(.025, .05)), curl = h * rand(.01, .025);
+      const pt = (u) => d.clone().multiplyScalar(l * u).setY(y - droop * Math.sin(u * Math.PI * .56) + curl * u ** 4);
+      for (let k = 0; k < 3; k++) seg(pt(k / 3), pt((k + 1) / 3), h * (.005 - k * .0013) * (1 - t * .5));
+      const sp = side.clone();
+      for (let k = 0; k < S; k++) {
+        const u = .14 + k / S * .8;
+        for (const sg of [-1, 1]) {
+          const a0 = pt(u + rand(-.03, .03)), len = l * (.42 - u * .24) * rand(.85, 1.15);
+          const b0 = a0.clone().addScaledVector(d, len * .5).addScaledVector(sp, sg * len * .85); b0.y += h * rand(-.02, .02);
+          along(a0, b0, len * .62, len * .5, sprigs, green());
+          if (k > 1 && Math.random() < snow * .3) { const lift = new V3(0, len * .12, 0); along(a0.clone().add(lift), b0.clone().add(lift), len * .3, h * .009, pillows); }
+        }
+      }
+      along(pt(.72), pt(1.06), l * .28, l * .22, sprigs, green());
+      if (Math.random() < snow) { // continuous snow lying along the bough, drooping off the tip
+        const w = l * rand(.16, .24), th = h * rand(.012, .02), a0 = pt(rand(.12, .3)), b0 = pt(rand(.88, 1.02));
+        a0.y += th * .55; b0.y += th * .35; along(a0, b0, w, th, pillows);
+      }
+      tips.push({ pos: pt(.92).add(new V3(0, -.022 * h, 0)), a });
+    }
+  }
+  const inst = (geo, mat, list, shadow) => {
+    const m = new THREE.InstancedMesh(geo, mat, list.length);
+    list.forEach(([p, qq, s, c], k) => { m.setMatrixAt(k, m4.compose(p, qq, s)); if (c) m.setColorAt(k, c); });
+    m.castShadow = shadow; m.receiveShadow = true; g.add(m); return m;
+  };
+  inst(boughGeo, barkMat, wood, true); inst(lite ? liteSprigGeo : sprigGeo, needleMat, sprigs, true); inst(pillowGeo, snowMat, pillows, true);
+  g.userData.hr = [h, r];
   if (decorate) decorateTree(g, h, r, tips);
   return g;
 }
 
 function decorateTree(g, h, r, tips) {
-  const c = new THREE.Color(), radiusAt = (t) => r * Math.pow(1 - t * .93, 1.05) + .02;
+  const c = new THREE.Color(), radiusAt = (t) => r * Math.pow(1 - t * .92, .9) + .02;
   // glossy baubles on every other branch tip
   const orb = tips.filter((_, i) => i % 2 === 0);
   const om = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshPhysicalMaterial({ roughness: .12, metalness: .75, clearcoat: 1, clearcoatRoughness: .05 }), orb.length);
@@ -515,8 +567,32 @@ function makeHouse() {
   const iceMat = new THREE.MeshPhysicalMaterial({ color: 0xdff2ff, roughness: .05, transmission: .6, thickness: .1 }), shutterMat = new THREE.MeshStandardMaterial({ color: 0x1f4d32, roughness: .7 });
   const stone = new THREE.MeshStandardMaterial({ map: loadTex('brick_diffuse.jpg', true, 2.2, 2.2), bumpMap: loadTex('brick_bump.jpg', false, 2.2, 2.2), bumpScale: 1.2, roughness: .85, color: 0xf4e4d8 });
   const sh = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(w / 2, hw), new THREE.Vector2(0, hw + hr), new THREE.Vector2(-w / 2, hw)]);
-  const body = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false }), stone);
+  const body = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false }), new THREE.MeshStandardMaterial({ color: 0x3a3029, roughness: 1 }));
   body.position.z = -d / 2; body.castShadow = body.receiveShadow = true; g.add(body);
+  // real rubble masonry on every face: each stone stands proud of the dark mortar and catches its own light
+  { const holes = [[-.25, .25, .16, .11, 'f'], [.25, .25, .16, .11, 'f'], [0, .15, .11, .16, 'f'], [0, hw + .1, .075, .075, 'f'], [.14, .25, .1, .11, 'r'], [-.14, .25, .1, .11, 'r'], [0, .25, .1, .11, 'l']];
+    const stones = [], cS = new THREE.Color(), e = new THREE.Euler();
+    const wall = (key, half, top, place) => {
+      for (let y = .008, row = 0; y < hw + hr; row++) {
+        const rh = rand(.042, .058);
+        for (let u = -half - (row % 2) * .035; u < half; ) {
+          const len = Math.min(rand(.055, .1), half - u), cu = u + len / 2, cy = y + rh / 2; u += len;
+          if (len < .02 || cy > top(cu) - rh * .3 || holes.some(([hx, hy, ax, ay, k]) => k === key && Math.abs(cu - hx) < ax + len * .3 && Math.abs(cy - hy) < ay + rh * .3)) continue;
+          const [p, ry] = place(cu, cy);
+          q.setFromEuler(e.set(rand(-.06, .06), ry + rand(-.05, .05), rand(-.08, .08)));
+          stones.push([p, q.clone(), new V3(len - .009, rh - .009, rand(.022, .034)), cS.setHSL(rand(.06, .1), rand(.12, .28), rand(.5, .7)).clone()]);
+        }
+        y += rh;
+      }
+    };
+    const gable = (u) => hw + hr * (1 - Math.abs(u) / (w / 2)), flat = () => hw;
+    wall('f', w / 2, gable, (u, y) => [new V3(u, y, d / 2), 0]);
+    wall('b', w / 2, gable, (u, y) => [new V3(-u, y, -d / 2), Math.PI]);
+    wall('r', d / 2, flat, (u, y) => [new V3(w / 2, y, -u), Math.PI / 2]);
+    wall('l', d / 2, flat, (u, y) => [new V3(-w / 2, y, u), -Math.PI / 2]);
+    const sm = new THREE.InstancedMesh(new RoundedBoxGeometry(1, 1, 1, 2, .22), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .92 }), stones.length);
+    stones.forEach(([p, qq, sc, c], i) => { sm.setMatrixAt(i, m4.compose(p, qq, sc)); sm.setColorAt(i, c); });
+    sm.castShadow = sm.receiveShadow = true; g.add(sm); }
   // timber corner posts
   const timber = new THREE.MeshStandardMaterial({ color: 0x4a2612, roughness: .8 });
   for (const [x, z] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) { const b = new THREE.Mesh(new THREE.BoxGeometry(.035, hw, .035), timber); b.position.set(x * (w / 2), hw / 2, z * (d / 2)); g.add(b); }
@@ -616,20 +692,31 @@ plaque.position.y = .42; globe.add(plaque);
   for (let i = 0; i < 420; i++) { const a = rand(0, Math.PI * 2), r = rand(1.47, 1.66), s = rand(.008, .022); m4.compose(new V3(Math.cos(a) * r, .82 + s * .4, Math.sin(a) * r), q.identity(), new V3(s, s * .6, s)); sp.setMatrixAt(i, m4); }
   globe.add(sp); }
 
-const glass = new THREE.Mesh(new THREE.SphereGeometry(R, 96, 64), new THREE.MeshPhysicalMaterial({
+const CUT = Math.acos((BASE_TOP - CY) / R); // the sphere is cut off where it seats in the base, not sunk into the wood
+const glass = new THREE.Mesh(new THREE.SphereGeometry(R, 112, 80, 0, Math.PI * 2, 0, CUT), new THREE.MeshPhysicalMaterial({
   color: 0xffffff, transmission: 0, opacity: .08, roughness: 0, clearcoat: 1, clearcoatRoughness: 0, // plain clear glass: transmission re-renders the inside at low sharpness
   specularIntensity: 1, envMapIntensity: 1.8, transparent: true, depthWrite: false
 }));
 glass.position.y = CY; glass.renderOrder = 2; globe.add(glass);
+const lip = new THREE.Mesh(new THREE.TorusGeometry(R * Math.sin(CUT), .028, 12, 128), new THREE.MeshPhysicalMaterial({ color: 0xdfefff, roughness: .03, clearcoat: 1, transparent: true, opacity: .35, envMapIntensity: 2, depthWrite: false }));
+lip.rotation.x = Math.PI / 2; lip.position.y = BASE_TOP + .01; lip.renderOrder = 2; globe.add(lip); // glass foot rim, visible at grazing angles
 new RGBELoader().load('assets/tex/moonless_golf_1k.hdr', (hdr) => {
   hdr.mapping = THREE.EquirectangularReflectionMapping; const pm = new THREE.PMREMGenerator(renderer);
   glass.material.envMap = pm.fromEquirectangular(hdr).texture; glass.material.envMapIntensity = 2.6; glass.material.needsUpdate = true; hdr.dispose(); pm.dispose();
 }, undefined, () => {}); // optional: without the HDRI the glass keeps the room reflections
-// fresnel rim glow
-const rimShell = new THREE.Mesh(new THREE.SphereGeometry(R * 1.003, 96, 64), new THREE.ShaderMaterial({
+// broken highlight arcs where the studio lights graze the sphere, plus a faint inner-wall band; the centre stays clear
+const rimShell = new THREE.Mesh(new THREE.SphereGeometry(R * 1.003, 112, 80, 0, Math.PI * 2, 0, CUT), new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: `varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix*vec4(position,1.); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
-  fragmentShader: `varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.-abs(dot(vN,vV)), 3.5); gl_FragColor = vec4(vec3(.55,.78,1.)*f*.8, 1.); }`
+  fragmentShader: `varying vec3 vN; varying vec3 vV;
+    float lobe(float a, float c, float k){ float d = a - c; d = d - 6.2832 * floor((d + 3.1416) / 6.2832); return exp(-d * d * k); }
+    void main(){
+      float facing = abs(dot(vN, vV)), ang = atan(vN.y, vN.x);
+      float arcs = .12 + 1.2 * lobe(ang, 2.25, 4.5) + .75 * lobe(ang, -.35, 7.) + .35 * lobe(ang, 1.05, 10.) + .25 * lobe(ang, -2.4, 6.);
+      float outer = smoothstep(0., .06, facing) * pow(1. - facing, 4.);
+      float inner = exp(-pow((facing - .2) / .03, 2.)) * .22 * arcs;
+      gl_FragColor = vec4(vec3(.72, .87, 1.) * (outer * arcs * 1.3 + inner), 1.);
+    }`
 }));
 rimShell.position.y = CY; rimShell.renderOrder = 3; globe.add(rimShell);
 // window-shaped reflection on the glass
@@ -643,23 +730,30 @@ const reflTex = canvasTex(256, 256, (g) => {
 const refl = new THREE.Sprite(new THREE.SpriteMaterial({ map: reflTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, rotation: -.3 }));
 refl.scale.setScalar(.7); refl.renderOrder = 4; globe.add(refl);
 const hot = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTex, color: new THREE.Color(1.6, 1.8, 2), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-hot.scale.setScalar(.2); hot.renderOrder = 4; globe.add(hot);
+hot.scale.setScalar(.12); hot.renderOrder = 4; hot.material.opacity = .6; globe.add(hot);
 const glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: burstTex, color: new THREE.Color(1.5, 1.3, 1), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
 glint.scale.setScalar(.55); glint.renderOrder = 4; globe.add(glint);
 
 // ---- inside the globe ----
 const inner = new THREE.Group(); inner.position.y = BASE_TOP; globe.add(inner);
 const MR = 1.46;
-const moundY = (x, z) => { const rr = Math.min(1, Math.hypot(x, z) / MR); return .2 * (1 - rr * rr) + .018 * Math.sin(x * 7) * Math.cos(z * 6) * (1 - rr); };
-const moundGeo = new THREE.RingGeometry(.001, MR, 96, 32); moundGeo.rotateX(-Math.PI / 2);
+const moundY = (x, z) => { // dome + warped wind-drift ridges + fine crust, all fading to the rim
+  const rr = Math.min(1, Math.hypot(x, z) / MR), fall = 1 - rr * rr;
+  const ridge = 1 - Math.abs(Math.sin(x * 2.9 + Math.sin(z * 2.2) * 1.6) * Math.cos(z * 2.5 - x * .9));
+  return .2 * fall + (.04 * ridge * ridge + .008 * Math.sin(x * 13 + z * 7) * Math.sin(z * 11 - x * 5)) * fall; };
+const moundGeo = new THREE.RingGeometry(.001, MR, 160, 56); moundGeo.rotateX(-Math.PI / 2);
 { const p = moundGeo.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, moundY(p.getX(i), p.getZ(i))); moundGeo.computeVertexNormals(); }
 const mound = new THREE.Mesh(moundGeo, snowMat); mound.receiveShadow = true; inner.add(mound);
+{ const n = 1600, gp = new Float32Array(n * 3); // glitter of ice crystals resting on the snow
+  for (let i = 0; i < n; i++) { const a = rand(0, 6.283), r = MR * Math.sqrt(Math.random()) * .97, x = Math.cos(a) * r, z = Math.sin(a) * r; gp.set([x, moundY(x, z) + .004, z], i * 3); }
+  const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(gp, 3));
+  inner.add(new THREE.Points(gg, new THREE.PointsMaterial({ size: .018, map: dotTex, color: new THREE.Color(1.4, 1.5, 1.7), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))); }
 const put = (o, x, z, dy = 0) => { o.position.set(x, moundY(x, z) + dy, z); inner.add(o); return o; };
 
-const bigTree = put(makePine(2.75, 1.1, 19, 20, { decorate: true, snow: .55 }), -.15, -.35, -.03); // the centrepiece fills the globe
+const bigTree = put(makePine(2.75, 1.1, 12, 11, { decorate: true, snow: .5 }), -.15, -.35, -.03); // the centrepiece fills the globe
 const smallPines = [];
 for (const [x, z, s] of [[1.18, -.45, .55], [1.28, .05, .38]])
-  smallPines.push(put(makePine(1.35 * s, .46 * s, 9, 11, { snow: .8 }), x, z, -.01));
+  smallPines.push(put(makePine(1.35 * s, .46 * s, 7, 6, { snow: .85 }), x, z, -.01));
 const house = put(makeHouse(), .82, .55, -.02); house.scale.setScalar(1.0); house.rotation.y = -.6;
 for (const [x, z, w, h, col, rib, ry] of [[-1.06, .06, .12, .1, 0xe8e6f0, 0xb3121f, -.2], [-.87, .35, .14, .11, 0xb3121f, 0xf2c14e, .3], [-.59, .55, .11, .15, 0x1f6f4a, 0xf2c14e, -.4],
   [-.25, .65, .1, .08, 0xf2c14e, 0xb3121f, .8], [.07, .63, .09, .07, 0x234d8c, 0xf2c14e, .5]]) // a ring of presents under the tree
@@ -725,7 +819,7 @@ function bakePine(src) {
   src.updateMatrixWorld(true);
   const parts = [], c = new THREE.Color(), mm = new THREE.Matrix4();
   const push = (geo, matrix, color) => {
-    const g = geo.clone(); g.applyMatrix4(matrix); g.deleteAttribute('uv');
+    const g = geo.index ? geo.toNonIndexed() : geo.clone(); g.applyMatrix4(matrix); if (g.attributes.uv) g.deleteAttribute('uv');
     const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([color.r, color.g, color.b], i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(a, 3)); parts.push(g);
   };
@@ -740,7 +834,7 @@ function bakePine(src) {
 const FOREST = 70, forestXf = [];
 let forest;
 {
-  forest = new THREE.InstancedMesh(bakePine(makePine(1, .34, 8, 10, { snow: .85 })), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, color: 0x6f82aa }), FOREST); // tinted toward the night so they sit back in the haze
+  forest = new THREE.InstancedMesh(bakePine(makePine(1, .34, 7, 7, { snow: .85, lite: true })), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, color: 0x6f82aa }), FOREST); // tinted toward the night so they sit back in the haze
   for (let i = 0; i < FOREST; i++) {
     let a, r; do { a = rand(0, Math.PI * 2); r = rand(9, 22); } while (Math.sin(a) > .3 && Math.abs(Math.cos(a) * r) < 8); // nothing between camera and globe
     const h = rand(2.2, 4.8), x = Math.cos(a) * r, z = Math.sin(a) * r;
@@ -769,17 +863,9 @@ function bakeModel(gltf) { // flatten to parts normalised to height 1, base at t
   const parts = []; root.traverse(o => { if (o.isMesh) parts.push({ geo: o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(norm, o.matrixWorld)), mat: o.material }); });
   return { parts, hw: Math.max(size.x, size.z) * k / 2 };
 }
-function pineFrom(model, h, r, amt) {
-  const g = new THREE.Group();
-  for (const p of model.parts) { const m = new THREE.Mesh(p.geo, dusted(p.mat, amt)); m.castShadow = true; g.add(m); }
-  g.scale.set(r / model.hw, h, r / model.hw); return g;
-}
 const gltfLoader = new GLTFLoader();
-Promise.all([1, 2, 3].map(i => gltfLoader.loadAsync(`assets/models/Pine_${i}.gltf`))).then((list) => {
-  const [P1, P2, P3] = list.map(bakeModel);
-  const swap = (g, model, amt) => { const [h, r] = g.userData.hr; for (const c of [...g.children]) if (c.userData.proc) g.remove(c); g.add(pineFrom(model, h, r, amt)); };
-  swap(bigTree, P2, .1); { const m = bigTree.children[bigTree.children.length - 1], [h] = bigTree.userData.hr; m.scale.y *= 1.18; m.position.y = -h * .17; } // sink the bare lower trunk so needles reach the snow
-  smallPines.forEach((g, i) => swap(g, [P2, P3, P1][i % 3], .7));
+Promise.all([1, 2].map(i => gltfLoader.loadAsync(`assets/models/Pine_${i}.gltf`))).then((list) => {
+  const [P1, P2] = list.map(bakeModel);
   scene.remove(forest);
   [P1, P2].forEach((M, j) => {
     const xs = forestXf.filter((_, i) => i % 2 === j);
@@ -1418,7 +1504,7 @@ renderer.setAnimationLoop(() => {
   sparks.forEach((s, i) => {
     const u = s.userData, a = u.a + t * u.sp;
     s.position.set(Math.cos(a) * u.r, u.y + Math.sin(t + i) * .12, Math.sin(a) * u.r);
-    s.scale.setScalar(.1 + Math.sin(t * 3 + i * 2) * .035);
+    s.scale.setScalar(.045 + Math.sin(t * 3 + i * 2) * .015);
   });
   mists.forEach(m => { m.position.x += m.userData.v * dt; if (Math.abs(m.position.x) > 20) m.userData.v *= -1; });
   bigFlake.material.rotation = Math.sin(t * .3) * .2;
