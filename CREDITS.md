@@ -9,3 +9,4 @@
 | UI icons | gem, lightbulb, moon-star, pen-line, music-2, camera, rotate-ccw, wand-sparkles, sparkles, x | [lucide-icons/lucide](https://github.com/lucide-icons/lucide) v0.460.0 | ISC |
 | 3D engine | three.js r160 | [mrdoob/three.js](https://github.com/mrdoob/three.js) | MIT |
 | Fonts | Cormorant Garamond, Great Vibes | Google Fonts | OFL |
+| Pine trees (globe + forest) | `Pine_1-3.gltf`, `Leaf_Pine_C.png`, `Bark_NormalTree*.png` (bark resized to 512px) | Quaternius Stylized Nature MegaKit, via [tilakpatell/tilakverse-assets](https://github.com/tilakpatell/tilakverse-assets) | CC0 |

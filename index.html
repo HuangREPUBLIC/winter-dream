@@ -85,7 +85,7 @@
   .lost[hidden]{display:none}
   @media (max-width:720px){
     .brand{left:16px;top:14px}.brand .t{font-size:28px}.top{right:12px;top:12px;gap:6px}.count{display:none}
-    .quick{right:12px;bottom:12px}.quick .pill{padding:0 14px}.quick #bAgain span{display:none}
+    .quick{right:12px;bottom:12px}.quick .pill{padding:0 14px}.quick select.pill{padding-right:38px;background-position:right 14px center}.quick #bAgain span{display:none}
     .dock{bottom:12px;width:calc(100% - 24px)}.pane{padding:6px 14px 12px;max-height:46vh;overflow-y:auto}
     .row{flex-wrap:wrap;gap:4px 10px;padding:6px 0}.k{width:100%}.tab span{display:none}.tab{padding:0 10px}
   }
@@ -119,6 +119,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -430,9 +431,9 @@ const orangeTex = canvasTex(128, 128, (g) => {
 
 function makePine(h, r, tiers, base, { decorate = false, snow = .5 } = {}) {
   const g = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(r * .07, r * .1, h * .3, 8), barkMat); trunk.position.y = h * .12; g.add(trunk);
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(r * .07, r * .1, h * .3, 8), barkMat); trunk.position.y = h * .12; trunk.userData.proc = true; g.add(trunk);
   const core = new THREE.Mesh(new THREE.ConeGeometry(r * .45, h * .86, 12), new THREE.MeshStandardMaterial({ color: 0x123d26, roughness: 1 }));
-  core.position.y = h * .55; g.add(core);
+  core.position.y = h * .55; core.userData.proc = true; g.add(core);
   const list = [];
   for (let i = 0; i < tiers; i++) {
     const t = i / (tiers - 1), y = h * (.16 + .8 * t), rr = r * Math.pow(1 - t * .93, 1.05) + .02;
@@ -454,7 +455,7 @@ function makePine(h, r, tiers, base, { decorate = false, snow = .5 } = {}) {
     } else sn.setMatrixAt(k, ZERO);
     tips.push({ pos: new V3(0, b.y, 0).addScaledVector(d, len * .9).add(new V3(0, -.025 * h, 0)), a: b.a });
   });
-  g.add(br, sn);
+  br.userData.proc = sn.userData.proc = true; g.add(br, sn); g.userData.hr = [h, r];
   if (decorate) decorateTree(g, h, r, tips);
   return g;
 }
@@ -494,13 +495,13 @@ function decorateTree(g, h, r, tips) {
     g.userData.spiralMat = new THREE.MeshPhysicalMaterial({ color: 0x9e0f1c, roughness: .4, sheen: 1, sheenColor: 0xff5060 })));
   // fairy lights: mostly warm white, a few coloured
   const lp = [];
-  for (let i = 0; i < 230; i++) { const t = Math.pow(Math.random(), 1.15), a = rand(0, Math.PI * 2), rr = radiusAt(t) * rand(.8, 1.0); lp.push(new V3(Math.cos(a) * rr, h * (.17 + .78 * t), Math.sin(a) * rr)); }
-  addLights(g, lp, () => new THREE.Color(1.7, 1.25, .55), .0085); g.userData.tw = twinklers[twinklers.length - 1];
+  for (let i = 0; i < 420; i++) { const t = Math.pow(Math.random(), 1.15), a = rand(0, Math.PI * 2), rr = radiusAt(t) * rand(.8, 1.0); lp.push(new V3(Math.cos(a) * rr, h * (.17 + .78 * t), Math.sin(a) * rr)); }
+  addLights(g, lp, () => new THREE.Color(1.7, 1.25, .55), .0105); g.userData.tw = twinklers[twinklers.length - 1];
   // star with a soft starburst
   const star = new THREE.Mesh(topperGeo('star'), topperMat);
   star.geometry.center(); star.position.y = h * 1.0; g.add(star); g.userData.star = star;
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: burstTex, color: new THREE.Color(1.6, 1.3, .8), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-  halo.scale.setScalar(.6); halo.position.y = h; g.add(halo); g.userData.halo = halo;
+  halo.scale.setScalar(.9); halo.position.y = h; g.add(halo); g.userData.halo = halo;
   const pl = new THREE.PointLight(0xffb85c, 1.2, 1.8); pl.position.set(0, h * .55, r * 1.1); g.add(pl);
 }
 
@@ -655,12 +656,13 @@ const moundGeo = new THREE.RingGeometry(.001, MR, 96, 32); moundGeo.rotateX(-Mat
 const mound = new THREE.Mesh(moundGeo, snowMat); mound.receiveShadow = true; inner.add(mound);
 const put = (o, x, z, dy = 0) => { o.position.set(x, moundY(x, z) + dy, z); inner.add(o); return o; };
 
-const bigTree = put(makePine(2.5, .85, 19, 20, { decorate: true, snow: .55 }), -.36, -.3, -.03);
-for (const [x, z, s] of [[1.15, -.4, .5], [-1.12, .25, .44], [.12, -1.02, .52], [-.88, -.82, .5], [1.0, .82, .34]])
-  put(makePine(1.35 * s, .46 * s, 9, 11, { snow: .8 }), x, z, -.01);
-const house = put(makeHouse(), .66, .24, -.02); house.scale.setScalar(1.2); house.rotation.y = -.5;
-for (const [x, z, w, h, col, rib, ry] of [[-.08, .46, .14, .11, 0xb3121f, 0xf2c14e, .3], [.12, .56, .11, .15, 0x1f6f4a, 0xf2c14e, -.4], [-.27, .6, .1, .08, 0xf2c14e, 0xb3121f, .8],
-  [-.52, .38, .12, .1, 0xe8e6f0, 0xb3121f, -.2], [.04, .3, .09, .07, 0x234d8c, 0xf2c14e, .5]])
+const bigTree = put(makePine(2.75, 1.1, 19, 20, { decorate: true, snow: .55 }), -.15, -.35, -.03); // the centrepiece fills the globe
+const smallPines = [];
+for (const [x, z, s] of [[1.18, -.45, .55], [1.28, .05, .38]])
+  smallPines.push(put(makePine(1.35 * s, .46 * s, 9, 11, { snow: .8 }), x, z, -.01));
+const house = put(makeHouse(), .82, .55, -.02); house.scale.setScalar(1.0); house.rotation.y = -.6;
+for (const [x, z, w, h, col, rib, ry] of [[-1.06, .06, .12, .1, 0xe8e6f0, 0xb3121f, -.2], [-.87, .35, .14, .11, 0xb3121f, 0xf2c14e, .3], [-.59, .55, .11, .15, 0x1f6f4a, 0xf2c14e, -.4],
+  [-.25, .65, .1, .08, 0xf2c14e, 0xb3121f, .8], [.07, .63, .09, .07, 0x234d8c, 0xf2c14e, .5]]) // a ring of presents under the tree
   put(makePresent(w, h, col, rib), x, z).rotation.y = ry;
 // fence on the front-left arc
 { const fenceMat = new THREE.MeshStandardMaterial({ color: 0x6b3a1e, roughness: .85 }), posts = [];
@@ -735,15 +737,55 @@ function bakePine(src) {
   });
   return mergeGeometries(parts);
 }
+const FOREST = 70, forestXf = [];
+let forest;
 {
-  const forest = new THREE.InstancedMesh(bakePine(makePine(1, .34, 8, 10, { snow: .85 })), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, color: 0x6f82aa }), 44); // tinted toward the night so they sit back in the haze
-  for (let i = 0; i < 44; i++) {
+  forest = new THREE.InstancedMesh(bakePine(makePine(1, .34, 8, 10, { snow: .85 })), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, color: 0x6f82aa }), FOREST); // tinted toward the night so they sit back in the haze
+  for (let i = 0; i < FOREST; i++) {
     let a, r; do { a = rand(0, Math.PI * 2); r = rand(9, 22); } while (Math.sin(a) > .3 && Math.abs(Math.cos(a) * r) < 8); // nothing between camera and globe
     const h = rand(2.2, 4.8), x = Math.cos(a) * r, z = Math.sin(a) * r;
-    m4.compose(new V3(x, groundY(x, z) - .05, z), q.setFromAxisAngle(UP, rand(0, 6)), new V3(h, h, h)); forest.setMatrixAt(i, m4);
+    m4.compose(new V3(x, groundY(x, z) - .05, z), q.setFromAxisAngle(UP, rand(0, 6)), new V3(h, h, h)); forest.setMatrixAt(i, m4); forestXf.push(m4.clone());
   }
   scene.add(forest);
 }
+
+// ---- Quaternius "Stylized Nature MegaKit" pines (CC0) replace the procedural trees once loaded ----
+const snowMats = new Map();
+function dusted(mat, amt, tint) { // dusts upward-facing needles with snow
+  const key = mat.uuid + amt + (tint ?? ''); if (snowMats.has(key)) return snowMats.get(key);
+  const m = mat.clone(); if (tint) m.color.multiply(new THREE.Color(tint));
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vUp;')
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvUp = normalize(mat3(modelMatrix) * objectNormal).y;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vUp;')
+      .replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(.9,.94,1.), smoothstep(.3,.85,vUp) * ${amt.toFixed(2)});`);
+  };
+  m.customProgramCacheKey = () => 'snow' + amt; snowMats.set(key, m); return m;
+}
+function bakeModel(gltf) { // flatten to parts normalised to height 1, base at the origin
+  const root = gltf.scene; root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root), size = box.getSize(new V3()), k = 1 / size.y;
+  const norm = new THREE.Matrix4().makeScale(k, k, k).multiply(new THREE.Matrix4().makeTranslation(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2));
+  const parts = []; root.traverse(o => { if (o.isMesh) parts.push({ geo: o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(norm, o.matrixWorld)), mat: o.material }); });
+  return { parts, hw: Math.max(size.x, size.z) * k / 2 };
+}
+function pineFrom(model, h, r, amt) {
+  const g = new THREE.Group();
+  for (const p of model.parts) { const m = new THREE.Mesh(p.geo, dusted(p.mat, amt)); m.castShadow = true; g.add(m); }
+  g.scale.set(r / model.hw, h, r / model.hw); return g;
+}
+const gltfLoader = new GLTFLoader();
+Promise.all([1, 2, 3].map(i => gltfLoader.loadAsync(`assets/models/Pine_${i}.gltf`))).then((list) => {
+  const [P1, P2, P3] = list.map(bakeModel);
+  const swap = (g, model, amt) => { const [h, r] = g.userData.hr; for (const c of [...g.children]) if (c.userData.proc) g.remove(c); g.add(pineFrom(model, h, r, amt)); };
+  swap(bigTree, P2, .1); { const m = bigTree.children[bigTree.children.length - 1], [h] = bigTree.userData.hr; m.scale.y *= 1.18; m.position.y = -h * .17; } // sink the bare lower trunk so needles reach the snow
+  smallPines.forEach((g, i) => swap(g, [P2, P3, P1][i % 3], .7));
+  scene.remove(forest);
+  [P1, P2].forEach((M, j) => {
+    const xs = forestXf.filter((_, i) => i % 2 === j);
+    for (const p of M.parts) { const im = new THREE.InstancedMesh(p.geo, dusted(p.mat, .6, 0x8494bd), xs.length); xs.forEach((x, i) => im.setMatrixAt(i, x)); scene.add(im); }
+  });
+}).catch((e) => console.warn('pine models unavailable, keeping procedural trees', e)); // shortcut: offline/blocked → procedural fallback
 
 // ================= falling snow outside =================
 const OUT = 9000, outPos = new Float32Array(OUT * 3);
@@ -813,25 +855,26 @@ const heroFlake = (() => {
   g.stroke(); g.beginPath(); g.arc(0, 0, R * .07, 0, 7); g.fill();
   return c;
 })();
-let IW, IH, bgCanvas, flakes = [], stars = [], bokeh = [], burst = [], dust = [], mx = 0, my = 0, pmx = 0, pmy = 0;
+const titleC = document.createElement('canvas'), tg = titleC.getContext('2d');
+let IW, IH, bgCanvas, flakes = [], bokeh = [], burst = [], dust = [], mx = 0, my = 0, pmx = 0, pmy = 0;
 addEventListener('pointermove', (e) => { mx = e.clientX / innerWidth - .5; my = e.clientY / innerHeight - .5; });
 function layoutIntro() {
   IW = ic.width = Math.max(1, innerWidth); IH = ic.height = Math.max(1, innerHeight); // a 0-size canvas makes drawImage throw and kills the render loop
   bgCanvas = document.createElement('canvas'); bgCanvas.width = IW; bgCanvas.height = IH; const g = bgCanvas.getContext('2d');
   const r = g.createRadialGradient(IW * .5, IH * .56, 0, IW * .5, IH * .56, Math.hypot(IW, IH) * .62);
-  r.addColorStop(0, '#1a4bb0'); r.addColorStop(.5, '#0b2a76'); r.addColorStop(1, '#030f3a'); g.fillStyle = r; g.fillRect(0, 0, IW, IH);
+  r.addColorStop(0, 'rgba(14,40,110,.28)'); r.addColorStop(.55, 'rgba(6,20,64,.55)'); r.addColorStop(1, 'rgba(2,8,30,.9)'); g.fillStyle = r; g.fillRect(0, 0, IW, IH);
   for (let i = 0; i < 14; i++) {
     const x = rand(0, IW), y = rand(0, IH), rr = rand(.1, .3) * IW, b = g.createRadialGradient(x, y, 0, x, y, rr);
     b.addColorStop(0, i % 2 ? 'rgba(2,10,40,.35)' : 'rgba(60,120,230,.16)'); b.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = b; g.fillRect(0, 0, IW, IH);
   }
   const v = g.createRadialGradient(IW / 2, IH / 2, Math.min(IW, IH) * .35, IW / 2, IH / 2, Math.hypot(IW, IH) * .62);
   v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,4,24,.6)'); g.fillStyle = v; g.fillRect(0, 0, IW, IH);
-  flakes = Array.from({ length: Math.round(IW * IH / 11000) }, () => {
+  titleC.width = IW; titleC.height = IH;
+  flakes = Array.from({ length: Math.round(IW * IH / 18000) }, () => {
     const z = Math.random();
     return { x: rand(0, IW), y: rand(0, IH), z, s: .22 + z * .8, r: rand(0, 6.28), vr: rand(-.15, .15), vy: 4 + z * 20, vx: rand(-4, 4),
       img: z > .85 ? softSprites[Math.random() * softSprites.length | 0] : sprites[Math.random() * sprites.length | 0] };
   }).sort((a, b) => a.z - b.z);
-  stars = Array.from({ length: Math.round(IW * IH / 9000) }, () => ({ x: rand(0, IW), y: rand(0, IH), r: rand(.5, 1.4), p: rand(0, 6.28) }));
   bokeh = Array.from({ length: 16 }, (_, i) => ({ x: rand(0, IW), y: rand(0, IH), r: rand(.05, .13) * Math.min(IW, IH), warm: i % 4 === 0, p: rand(0, 6.28), vx: rand(-6, 6), vy: rand(-4, 4) }));
   dust = Array.from({ length: 90 }, () => ({ x: rand(0, IW), y: rand(0, IH), s: rand(.6, 1.8), vy: rand(6, 18), p: rand(0, 6.28), sway: rand(10, 30) }));
 }
@@ -841,10 +884,11 @@ function sparkle(x, y, r) {
   g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.3, 'rgba(205,232,255,.6)'); g.addColorStop(1, 'rgba(205,232,255,0)');
   ix.fillStyle = g; ix.fillRect(x - r * 3, y - r * 3, r * 6, r * 6);
 }
+const fromPos = new V3();
 let phase = 'idle', phaseT = 0, introT = 0, entered = false, enterT = 0;
 function startIntro() {
   phase = 'idle'; phaseT = 0; introT = reduceMotion ? 3 : 0; burst = []; ic.style.transition = ''; ic.classList.remove('hidden'); ic.style.opacity = '1'; document.body.classList.add('intro'); document.body.classList.remove('dock-open');
-  renderer.domElement.style.filter = 'blur(16px) brightness(1.25)'; entered = false; enterT = 0; controls.enabled = false;
+  renderer.domElement.style.filter = 'blur(9px) brightness(1.1)'; entered = false; enterT = 0; controls.enabled = false;
   camera.position.copy(START); density = .05;
 }
 function enterNight() {
@@ -865,23 +909,13 @@ function drawIntro(dt) {
   phaseT += dt; introT += dt;
   pmx += (mx - pmx) * Math.min(1, dt * 3); pmy += (my - pmy) * Math.min(1, dt * 3); // eased pointer parallax
   ix.globalCompositeOperation = 'source-over'; ix.filter = 'none'; ix.globalAlpha = 1; ix.shadowBlur = 0;
-  ix.drawImage(bgCanvas, 0, 0);
-  ix.fillStyle = '#e2ecff';
-  for (const s of stars) { ix.globalAlpha = .2 + .5 * (.5 + .5 * Math.sin(introT * 1.6 + s.p)); ix.fillRect(s.x, s.y, s.r, s.r); }
+  ix.clearRect(0, 0, IW, IH); ix.drawImage(bgCanvas, 0, 0);
   ix.globalAlpha = 1; ix.globalCompositeOperation = 'lighter';
   for (const b of bokeh) {
     b.x = (b.x + b.vx * dt + IW) % IW; b.y = (b.y + b.vy * dt + IH) % IH;
     const a = .05 + .035 * Math.sin(introT * .8 + b.p), g = ix.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
     g.addColorStop(0, b.warm ? `rgba(255,180,110,${(a * 1.5).toFixed(3)})` : `rgba(120,170,255,${a.toFixed(3)})`); g.addColorStop(1, 'rgba(0,0,0,0)');
     ix.fillStyle = g; ix.fillRect(b.x - b.r, b.y - b.r, b.r * 2, b.r * 2);
-  }
-  for (let j = 0; j < 3; j++) { // aurora ribbons breathing across the top
-    const baseY = IH * (.1 + j * .07), amp = IH * .035;
-    ix.beginPath();
-    for (let x = -20; x <= IW + 20; x += 16) { const y = baseY + Math.sin(x * .004 + introT * (.25 + j * .07) + j * 2) * amp + Math.sin(x * .011 - introT * .4 + j) * amp * .4; x === -20 ? ix.moveTo(x, y) : ix.lineTo(x, y); }
-    const gr = ix.createLinearGradient(0, 0, IW, 0);
-    gr.addColorStop(0, 'rgba(60,255,180,0)'); gr.addColorStop(.35, `rgba(60,255,180,${(.11 - j * .025).toFixed(3)})`); gr.addColorStop(.7, `rgba(110,140,255,${(.1 - j * .02).toFixed(3)})`); gr.addColorStop(1, 'rgba(110,140,255,0)');
-    ix.strokeStyle = gr; ix.lineWidth = IH * (.05 + j * .02); ix.filter = `blur(${Math.round(IH * .02)}px)`; ix.stroke();
   }
   ix.filter = 'none'; ix.globalCompositeOperation = 'source-over';
   for (const f of flakes) {
@@ -899,16 +933,11 @@ function drawIntro(dt) {
   const m = Math.min(IW, IH), cx = IW * .5, cy = IH * .6 + Math.sin(introT * .6) * m * .006, R = m * .11;
   if (phase === 'idle' || phase === 'melt') {
     const k = phase === 'melt' ? Math.min(1, phaseT / 1.2) : 0, ek = k * k * (3 - 2 * k);
-    // warm glow behind-right, like a candle through frosted glass
-    const gx = cx + R * .85, gy = cy - R * .4, gr = R * (1.1 + .06 * Math.sin(introT * 2.2));
-    const og = ix.createRadialGradient(gx, gy, 0, gx, gy, gr);
-    og.addColorStop(0, 'rgba(255,160,70,.9)'); og.addColorStop(.5, 'rgba(255,115,35,.45)'); og.addColorStop(1, 'rgba(255,90,20,0)');
-    ix.globalAlpha = 1 - ek; ix.fillStyle = og; ix.fillRect(gx - gr, gy - gr, gr * 2, gr * 2);
     ix.globalCompositeOperation = 'lighter';
     ix.save(); ix.translate(cx, cy); ix.rotate(introT * .05); // slow light rays around the snowflake
     for (let i = 0; i < 12; i++) {
       ix.rotate(Math.PI / 6); const L = R * (2.6 + .45 * Math.sin(introT * 1.3 + i)), rg = ix.createLinearGradient(0, 0, 0, -L);
-      rg.addColorStop(0, 'rgba(185,222,255,.17)'); rg.addColorStop(1, 'rgba(185,222,255,0)');
+      rg.addColorStop(0, 'rgba(185,222,255,.1)'); rg.addColorStop(1, 'rgba(185,222,255,0)');
       ix.fillStyle = rg; ix.beginPath(); ix.moveTo(-R * .06, 0); ix.lineTo(0, -L); ix.lineTo(R * .06, 0); ix.fill();
     }
     ix.restore();
@@ -921,13 +950,18 @@ function drawIntro(dt) {
     const tY = cy - R * 2.3 - ek * m * .03;
     ix.font = `${Math.round(m * .105)}px "Great Vibes", "Snell Roundhand", cursive`; ix.textAlign = 'center'; ix.textBaseline = 'middle';
     const tw = ix.measureText('Merry Christmas').width, wr = 1 - Math.pow(1 - clamp01(introT / 1.8), 3), sh = (introT * .22) % 1.6 - .3;
-    const gg = ix.createLinearGradient(cx - tw / 2, 0, cx + tw / 2, 0);
+    const gg = tg.createLinearGradient(cx - tw / 2, 0, cx + tw / 2, 0);
     gg.addColorStop(0, '#d2a95e'); gg.addColorStop(clamp01(sh - .12), '#e9cb8f'); gg.addColorStop(clamp01(sh), '#fffaf0'); gg.addColorStop(clamp01(sh + .12), '#e9cb8f'); gg.addColorStop(1, '#c99d55');
-    ix.save(); ix.beginPath(); ix.rect(0, 0, cx - tw / 2 - 20 + (tw + 60) * wr, IH); ix.clip();
-    ix.globalAlpha = 1 - ek; ix.shadowColor = 'rgba(255,212,150,.45)'; ix.shadowBlur = m * .03; ix.fillStyle = gg; ix.fillText('Merry Christmas', cx, tY);
-    ix.restore();
+    const ex = cx - tw / 2 - m * .1 + (tw + m * .3) * wr, fw = m * .16, ty2 = tY + (1 - wr) * m * .015;
+    tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, IW, IH); tg.font = ix.font; tg.textAlign = 'center'; tg.textBaseline = 'middle';
+    tg.shadowColor = 'rgba(255,212,150,.5)'; tg.shadowBlur = m * .025; tg.fillStyle = gg; tg.fillText('Merry Christmas', cx, ty2);
+    tg.shadowBlur = 0; tg.globalCompositeOperation = 'destination-in';
+    const mg = tg.createLinearGradient(ex - fw, 0, ex, 0); mg.addColorStop(0, '#000'); mg.addColorStop(1, 'rgba(0,0,0,0)'); tg.fillStyle = mg; tg.fillRect(0, 0, IW, IH);
+    ix.globalAlpha = 1 - ek; ix.drawImage(titleC, 0, 0);
     ix.globalAlpha = (1 - ek) * clamp01((introT - 1) / 1); ix.font = `600 ${Math.round(m * .018)}px "Cormorant Garamond", Georgia, serif`;
-    ix.letterSpacing = `${Math.round(m * .009)}px`; ix.fillStyle = '#bcd0f0'; ix.fillText('A WINTER DREAM', cx, tY + m * .08); ix.letterSpacing = '0px';
+    ix.letterSpacing = `${Math.round(m * .009)}px`; ix.fillStyle = '#d9c9a3'; ix.fillText('A WINTER DREAM', cx, tY + m * .08); ix.letterSpacing = '0px';
+    { const sw = ix.measureText('A WINTER DREAM').width / 2 + m * .03, rl = m * .07 * clamp01((introT - 1.2) / 1.2); // gilt rules either side
+      ix.fillStyle = 'rgba(233,203,143,.55)'; ix.fillRect(cx - sw - rl, tY + m * .08, rl, 1); ix.fillRect(cx + sw, tY + m * .08, rl, 1); }
     // the snowflake: slow turn, gentle breath; when tapped it whitens, swells and blurs away
     ix.save(); ix.translate(cx, cy); ix.rotate(introT * .06);
     const sc = (R * 2 / heroFlake.width) * (1 + ek * .2 + (phase === 'idle' ? Math.sin(introT * 1.8) * .015 : 0)); ix.scale(sc, sc);
@@ -948,7 +982,7 @@ function drawIntro(dt) {
       const a = rand(0, Math.PI * 2), r0 = rand(0, R), sp = rand(40, 170) * m / 800;
       burst.push({ x: cx + Math.cos(a) * r0, y: cy + Math.sin(a) * r0, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - rand(20, 80) * m / 800, s: rand(1, 3.2) * m / 800, life: 0, max: rand(1.3, 2.8), p: rand(0, 6) });
     }
-    if (phase === 'melt' && k >= 1) { phase = 'reveal'; phaseT = 0; entered = true; }
+    if (phase === 'melt' && k >= 1) { phase = 'reveal'; phaseT = 0; entered = true; fromPos.copy(camera.position); }
   }
   if (burst.length) { // sparkles from the burst swirl and drift upward
     ix.globalCompositeOperation = 'lighter';
@@ -974,7 +1008,7 @@ function drawIntro(dt) {
     ix.globalAlpha = 1; ix.globalCompositeOperation = 'destination-out'; ix.filter = `blur(${(m * .018).toFixed(1)}px)`; path(.94); ix.fillStyle = '#000'; ix.fill();
     ix.globalCompositeOperation = 'source-over'; ix.filter = 'none';
     ic.style.opacity = k > .8 ? String(1 - (k - .8) / .2) : '1';
-    renderer.domElement.style.filter = `blur(${(16 * (1 - e)).toFixed(1)}px) brightness(${(1 + .25 * (1 - e)).toFixed(3)}) saturate(${(1 + .3 * (1 - e)).toFixed(2)})`;
+    renderer.domElement.style.filter = `blur(${(9 * (1 - e)).toFixed(1)}px) brightness(${(1 + .1 * (1 - e)).toFixed(3)}) saturate(${(1 + .3 * (1 - e)).toFixed(2)})`;
     if (k >= 1) { phase = 'done'; ic.classList.add('hidden'); renderer.domElement.style.filter = 'none'; document.body.classList.remove('intro'); }
   }
 }
@@ -1308,9 +1342,10 @@ renderer.setAnimationLoop(() => {
 
   if (entered && enterT < 1) {
     enterT = Math.min(1, enterT + raw / 3); const e = 1 - Math.pow(1 - enterT, 3);
-    camera.position.lerpVectors(START, endPos(), e);
+    camera.position.lerpVectors(fromPos, endPos(), e);
     if (enterT === 1) controls.enabled = true;
   }
+  else if (!entered && !reduceMotion) { const a = Math.sin(t * .11) * .32; camera.position.set(Math.sin(a) * START.z, START.y + Math.sin(t * .17) * .25, Math.cos(a) * START.z); }
   // gentle back-and-forth sway instead of full orbit
   const az = controls.getAzimuthalAngle();
   if (az > .55) controls.autoRotateSpeed = -.35; else if (az < -.55) controls.autoRotateSpeed = .35;
@@ -1390,7 +1425,7 @@ renderer.setAnimationLoop(() => {
   if (Math.abs(camera.zoom - wantZoom) > .001) { camera.zoom += (wantZoom - camera.zoom) * Math.min(1, dt * 6); camera.updateProjectionMatrix(); }
   if (viewOff > .5) camera.setViewOffset(innerWidth, innerHeight, 0, viewOff, innerWidth, innerHeight); else if (camera.view?.enabled) camera.clearViewOffset();
   if (controls.enabled) controls.update(); else camera.lookAt(controls.target);
-  if (phase !== 'idle' && phase !== 'melt') composer.render(); // the opaque intro hides the scene until the reveal starts
+  composer.render(); // the intro veil is translucent, so the live scene shows through it
 });
 renderer.compile(scene, camera); // compile shaders up front so the first revealed frame doesn't stall
 </script>
